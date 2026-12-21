@@ -7,7 +7,7 @@ import { VERSION } from "./version.js";
  * anything else that speaks the Agent Skills standard) how to use the
  * schoolbridge CLI. One document serves every framework: Hermes reads
  * name/description/version/author, OpenClaw additionally honors the
- * metadata.openclaw requirements/install block, and unknown fields are ignored.
+ * metadata.openclaw binary requirement, and unknown fields are ignored.
  *
  * The repo's skill/SKILL.md is generated from this — regenerate with:
  *   node dist/cli.js install-skill --print > skill/SKILL.md
@@ -19,7 +19,7 @@ description: Check school assignments, grades, due dates, and teacher announceme
 version: ${VERSION}
 author: schoolbridge contributors
 homepage: https://github.com/Shoberman2/schoolbridge
-metadata: {"openclaw":{"emoji":"🎒","requires":{"bins":["schoolbridge"]},"install":[{"id":"npm","kind":"node","package":"schoolbridge","bins":["schoolbridge"]}]}}
+metadata: {"openclaw":{"emoji":"🎒","requires":{"bins":["schoolbridge"]}}}
 ---
 
 # schoolbridge — assignments, grades & announcements
@@ -29,6 +29,11 @@ first; provider-pluggable). It never submits, messages, or changes anything at
 school — it only reads.
 
 ## Setup (once)
+
+If the CLI is missing, follow Quick start at https://github.com/Shoberman2/schoolbridge
+to build from official source. For OpenClaw, run bash install.sh --ref "$(git rev-parse HEAD)" --skill openclaw
+in the reviewed checkout. Check that the agent can run schoolbridge --version
+with both Node.js and schoolbridge on PATH.
 
 Run \`schoolbridge courses\`. If it errors with "Canvas is not configured":
 
@@ -120,7 +125,7 @@ export const SKILL_TARGETS: Record<SkillTarget, { dir: () => string; note: strin
   },
   openclaw: {
     dir: () => join(homedir(), ".openclaw", "skills"),
-    note: "OpenClaw loads this on the next session. Requires the `schoolbridge` binary on PATH (npm i -g schoolbridge).",
+    note: "OpenClaw loads this on the next session. Requires the `schoolbridge` binary on PATH (see Quick start in the README).",
   },
   agents: {
     dir: () => join(homedir(), ".agents", "skills"),

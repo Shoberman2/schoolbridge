@@ -4,7 +4,7 @@ description: Check school assignments, grades, due dates, and teacher announceme
 version: 0.4.0
 author: schoolbridge contributors
 homepage: https://github.com/Shoberman2/schoolbridge
-metadata: {"openclaw":{"emoji":"🎒","requires":{"bins":["schoolbridge"]},"install":[{"id":"npm","kind":"node","package":"schoolbridge","bins":["schoolbridge"]}]}}
+metadata: {"openclaw":{"emoji":"🎒","requires":{"bins":["schoolbridge"]}}}
 ---
 
 # schoolbridge — assignments, grades & announcements
@@ -14,6 +14,11 @@ first; provider-pluggable). It never submits, messages, or changes anything at
 school — it only reads.
 
 ## Setup (once)
+
+If the CLI is missing, follow Quick start at https://github.com/Shoberman2/schoolbridge
+to build from official source. For OpenClaw, run bash install.sh --ref "$(git rev-parse HEAD)" --skill openclaw
+in the reviewed checkout. Check that the agent can run schoolbridge --version
+with both Node.js and schoolbridge on PATH.
 
 Run `schoolbridge courses`. If it errors with "Canvas is not configured":
 
