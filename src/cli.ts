@@ -434,7 +434,7 @@ program
       const note = target && target in SKILL_TARGETS ? SKILL_TARGETS[target as SkillTarget].note : null;
       if (note) console.log(note);
       console.log(
-        "The skill drives the schoolbridge CLI — make sure it's on PATH (npm i -g schoolbridge) and configured (schoolbridge init …)."
+        "The skill drives the schoolbridge CLI — make sure it's on PATH (see Quick start in the README) and configured (schoolbridge init …)."
       );
     })
   );

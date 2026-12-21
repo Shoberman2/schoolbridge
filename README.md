@@ -4,7 +4,7 @@
 
 schoolbridge watches your school's LMS and turns it into something an AI agent can actually use. When a teacher posts an assignment, uploads a grade, changes a due date, or makes an announcement, your agent finds out — and can brief you, rank your week, or build a study plan for the next test.
 
-It speaks three dialects, so it works with almost any agent setup:
+It offers four interfaces, so it works with almost any agent setup:
 
 | Interface | For | Example |
 |---|---|---|
@@ -21,18 +21,26 @@ schoolbridge is **read-only**: it never writes anything back to your LMS.
 
 ## Quick start
 
-```bash
-npm install -g schoolbridge     # or run everything below with: npx schoolbridge …
-```
-
-**One-line install** (ideal for VPSes and agent hosts — installs the CLI, connects Canvas, and installs the agent skill in one shot):
+Use Git, Bash, npm and Node.js 20 or later. Clone the official repository and review the installer before running it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Shoberman2/schoolbridge/main/install.sh | bash -s -- \
-  --base-url https://yourschool.instructure.com --token "<canvas-token>" --skill hermes
+git clone https://github.com/Shoberman2/schoolbridge.git
+cd schoolbridge
+bash install.sh --ref "$(git rev-parse HEAD)"
+schoolbridge upcoming --provider mock --json
 ```
 
-(All flags optional — bare `| bash` just installs the CLI. `--skill` accepts `hermes`, `openclaw`, or `agents`.)
+The command builds the reviewed commit from the official GitHub repository. It prints the commit and installs the finished archive in your global npm prefix. Without `--ref`, the installer follows the latest main branch. Use a writable npm prefix under your own account. Keep the npm bin directory on your PATH. The mock command returns ranked assignments without credentials.
+
+For a local build from the exact checkout you inspected, run these commands inside the repository instead. No global installation is required.
+
+```bash
+npm ci --include=dev --ignore-scripts
+npm run build
+node dist/cli.js upcoming --provider mock --json
+```
+
+The shorter CLI and MCP examples below assume a global installation. The installer also accepts `--skill hermes`, `--skill openclaw` or `--skill agents`, plus the existing Canvas options `--base-url` and `--token`, or `--feed-url` for the calendar provider. Keep credentials private.
 
 ### Try it instantly (no credentials)
 
@@ -112,7 +120,7 @@ schoolbridge events            # everything that changed since the last check
 ### Claude Code
 
 ```bash
-claude mcp add schoolbridge -- npx -y schoolbridge mcp
+claude mcp add schoolbridge -- schoolbridge mcp
 ```
 
 ### Claude Desktop / Claude Cowork
@@ -123,8 +131,8 @@ Add to your MCP configuration (e.g. `claude_desktop_config.json`):
 {
   "mcpServers": {
     "schoolbridge": {
-      "command": "npx",
-      "args": ["-y", "schoolbridge", "mcp"],
+      "command": "schoolbridge",
+      "args": ["mcp"],
       "env": {
         "CANVAS_BASE_URL": "https://yourschool.instructure.com",
         "CANVAS_ACCESS_TOKEN": "your-token"
@@ -168,7 +176,7 @@ Then just ask:
 schoolbridge ships a portable [Agent Skills](https://agentskills.io) `SKILL.md` that teaches Hermes the whole workflow — setup, ranking, study plans, and event monitoring. Install it either way:
 
 ```bash
-npm install -g schoolbridge
+# Install the CLI using Quick start above.
 schoolbridge install-skill hermes      # writes ~/.hermes/skills/schoolbridge/SKILL.md
 ```
 
@@ -182,12 +190,9 @@ Hermes auto-discovers the skill on startup and activates it whenever the convers
 
 ## Use with OpenClaw
 
-Same skill, OpenClaw flavor — the frontmatter carries an `metadata.openclaw` block that gates on the `schoolbridge` binary and points OpenClaw's installer at the npm package:
+From the official checkout, install both the CLI and the skill with `bash install.sh --ref "$(git rev-parse HEAD)" --skill openclaw`. If you already installed the CLI, run `schoolbridge install-skill openclaw` to add just the skill.
 
-```bash
-npm install -g schoolbridge
-schoolbridge install-skill openclaw    # writes ~/.openclaw/skills/schoolbridge/SKILL.md
-```
+OpenClaw checks for `schoolbridge` on PATH. Its Node installer expects a registry package name, so the skill leaves installation to the source build. Check `openclaw skills info schoolbridge --json` for `eligible: true`. Eligibility checks for the executable. Also run `schoolbridge --version` in the service environment to confirm Node.js can start it. If only your terminal works, run `command -v schoolbridge` and `command -v node` there. Add both parent directories to the gateway service’s PATH, keeping its existing entries. Restart the gateway and repeat both checks. With nvm, recheck the path after a Node version change.
 
 Per-workspace instead: copy [`skill/`](skill/) into `<workspace>/skills/schoolbridge/`. For proactive alerts, add a line to your `HEARTBEAT.md` such as: *"Run `schoolbridge events --json`; if it prints events, tell me about them."*
 

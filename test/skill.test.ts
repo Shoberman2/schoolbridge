@@ -16,9 +16,10 @@ describe("skillMarkdown", () => {
     // Hermes conventions:
     expect(frontmatter).toContain(`version: ${VERSION}`);
     expect(frontmatter).toContain("author: ");
-    // OpenClaw gating: require the CLI binary, with an npm install hint.
+    // OpenClaw gating: require the CLI without suggesting an unverified registry package.
     expect(frontmatter).toContain('"requires":{"bins":["schoolbridge"]}');
-    expect(frontmatter).toContain('"package":"schoolbridge"');
+    expect(frontmatter).not.toContain('"install"');
+    expect(md).toContain('bash install.sh --ref "$(git rev-parse HEAD)" --skill openclaw');
   });
 
   it("teaches the core CLI surface", () => {
