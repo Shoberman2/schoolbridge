@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 
 /**
  * Canvas OAuth2 (authorization-code) support, so third-party apps can request
@@ -26,6 +26,18 @@ interface TokenResponse {
   expires_in?: number;
   user?: { id?: number; name?: string };
 }
+
+/**
+ * Why Canvas refused a sign-in, in our own words. The answer arrives on this computer, where any program or
+ * web page can send one while the sign-in waits, so nothing it says is repeated on the page or in the terminal.
+ */
+const REFUSALS = new Map([
+  ["access_denied", "access was declined (access_denied)"],
+  ["invalid_scope", "the school's Developer Key requires scopes, which schoolbridge doesn't ask for (invalid_scope)"],
+  ["unauthorized_client", "the Developer Key isn't allowed for this school (unauthorized_client)"],
+  ["client_not_allowed_for_user", "this Canvas account isn't allowed to use the Developer Key (client_not_allowed_for_user)"],
+]);
+const reasonFrom = (error: string) => REFUSALS.get(error) ?? "Canvas gave no reason that schoolbridge knows";
 
 export class CanvasOAuth {
   private readonly base: string;
@@ -79,14 +91,24 @@ export class CanvasOAuth {
     this.persist(this.tokens);
   }
 
-  /** Revoke the current access token with Canvas. */
-  async revoke(): Promise<void> {
-    await fetch(`${this.base}/login/oauth2/token`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${this.tokens.accessToken}` },
-    }).catch(() => {
-      /* best effort — the user can also revoke from Canvas settings */
-    });
+  /**
+   * Revoke this session with Canvas. True only when Canvas said so: an access token lasts an hour, and
+   * Canvas refuses an expired one and keeps the session, so one that is about to expire is renewed first.
+   */
+  async revoke(): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.base}/login/oauth2/token`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${await this.getAccessToken()}` },
+        redirect: "manual",
+      });
+      // Canvas agrees with an empty JSON object, with at most an address to go on to. A school's sign-in page
+      // answers 200 too, at once or after a redirect, and is not Canvas agreeing.
+      const body: unknown = res.ok ? await res.json() : null;
+      return body?.constructor === Object && Object.keys(body).every((key) => key === "forward_url");
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -103,45 +125,62 @@ export class CanvasOAuth {
     const redirectUri = `http://localhost:${port}/oauth/callback`;
     const state = randomBytes(16).toString("hex");
 
+    const servers: Server[] = [];
+    let timer: NodeJS.Timeout | undefined;
     const code = await new Promise<string>((resolve, reject) => {
-      const server = createServer((req, res) => {
+      const answer: RequestListener = (req, res) => {
         const url = new URL(req.url ?? "/", `http://localhost:${port}`);
         if (url.pathname !== "/oauth/callback") {
           res.writeHead(404).end();
           return;
         }
-        const error = url.searchParams.get("error");
+        const refused = url.searchParams.get("error");
+        const error = refused && reasonFrom(refused);
         const gotCode = url.searchParams.get("code");
         const ok = !error && gotCode && url.searchParams.get("state") === state;
-        res.writeHead(ok ? 200 : 400, { "content-type": "text/html" });
+        res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8" });
         res.end(
           ok
             ? "<h2>schoolbridge is connected 🎒</h2><p>You can close this tab and return to the terminal.</p>"
             : `<h2>Authorization failed</h2><p>${error ?? "state mismatch"} — return to the terminal and try again.</p>`
         );
-        server.close();
-        clearTimeout(timer);
         if (ok) resolve(gotCode);
         else reject(new Error(`Canvas authorization ${error ? `denied: ${error}` : "failed (state mismatch)"}`));
-      });
-      const timer = setTimeout(() => {
-        server.close();
-        reject(new Error("Timed out waiting for Canvas authorization (5 minutes)"));
-      }, opts.timeoutMs ?? 300_000);
+      };
+      timer = setTimeout(
+        () => reject(new Error("Timed out waiting for Canvas authorization (5 minutes)")),
+        opts.timeoutMs ?? 300_000
+      );
       timer.unref();
-      server.on("error", (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-      server.listen(port, () => {
-        const authUrl = `${base}/login/oauth2/auth?${new URLSearchParams({
-          client_id: opts.clientId,
-          response_type: "code",
-          redirect_uri: redirectUri,
-          state,
-        })}`;
-        onAuthUrl(authUrl);
-      });
+      const listen = async () => {
+        // This computer only: nobody else on the network can reach the sign-in or cut it off. On both of
+        // its addresses, because "localhost" can mean either: a program that has the one left out would
+        // be sent Canvas's answer.
+        for (const host of ["127.0.0.1", "::1"]) {
+          const server = createServer(answer);
+          servers.push(server);
+          await new Promise<void>((listening) => {
+            server.on("error", (err: NodeJS.ErrnoException) => {
+              // A computer without IPv6 only has the first.
+              if (host === "::1" && (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT")) listening();
+              else reject(err);
+            });
+            server.listen(port, host, listening);
+          });
+        }
+        onAuthUrl(
+          `${base}/login/oauth2/auth?${new URLSearchParams({
+            client_id: opts.clientId,
+            response_type: "code",
+            redirect_uri: redirectUri,
+            state,
+          })}`
+        );
+      };
+      listen().catch(reject);
+    }).finally(() => {
+      clearTimeout(timer);
+      for (const server of servers) server.close();
     });
 
     const res = await fetch(`${base}/login/oauth2/token`, {
