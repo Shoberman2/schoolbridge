@@ -32,7 +32,10 @@ const FEED = [
   "END:VCALENDAR",
 ].join("\r\n");
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("parseIcs", () => {
   it("parses events, unfolds lines, and unescapes text", () => {
@@ -68,6 +71,25 @@ describe("IcsProvider", () => {
     expect(events).toHaveLength(1);
     expect(events[0].title).toBe("Unit 4 review session");
     expect(events[0].location).toBe("Room 214");
+  });
+
+  it("shares one download within a request, even when the request is slow", async () => {
+    vi.useFakeTimers();
+    const download = vi.fn(async () => ({ ok: true, text: async () => FEED }) as any);
+    vi.stubGlobal("fetch", download);
+    const provider = new IcsProvider("https://x.example/feed.ics");
+    const courses = await provider.listCourses();
+    vi.advanceTimersByTime(10 * 60_000);
+    await Promise.all([provider.listAssignments(courses[0]), provider.listCalendarEvents(courses, 7, 60)]);
+    expect(download).toHaveBeenCalledTimes(1);
+  });
+
+  it("tries again right after a failed download", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503 }) as any));
+    const provider = new IcsProvider("https://x.example/feed.ics");
+    await expect(provider.listCourses()).rejects.toThrow("503");
+    stubFeed();
+    expect(await provider.listCourses()).toHaveLength(2);
   });
 
   it("treats all-day due dates as end of day and serves descriptions via getAssignment", async () => {

@@ -233,6 +233,8 @@ schoolbridge watch --interval 15m --exec 'your-agent brief --stdin'   # JSON pay
 schoolbridge watch --interval 15m --webhook https://your-agent.example/hooks/school
 ```
 
+If the webhook refuses a batch or the command fails, `watch` says so on stderr and carries on. That batch isn't sent again, but its events are in the printed output.
+
 The webhook/exec payload:
 
 ```json

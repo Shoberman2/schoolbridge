@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { checkEvents } from "./events.js";
-import type { SchoolProvider } from "./providers/provider.js";
+import { forOneRequest, type SchoolProvider } from "./providers/provider.js";
 import { decorateAssignment, getGrades, listUpcoming } from "./queries.js";
 import type { StateStore } from "./state.js";
 import { VERSION } from "./version.js";
@@ -22,7 +22,7 @@ export function createMcpServer(provider: SchoolProvider, store: StateStore): Mc
       title: "List courses",
       description: "List the student's active courses with the current grade and score for each.",
     },
-    async () => json(await provider.listCourses())
+    async () => json(await forOneRequest(provider).listCourses())
   );
 
   server.registerTool(
@@ -50,7 +50,7 @@ export function createMcpServer(provider: SchoolProvider, store: StateStore): Mc
       },
     },
     async ({ course_id, assignment_id }) => {
-      const a = await provider.getAssignment(course_id, assignment_id);
+      const a = await forOneRequest(provider).getAssignment(course_id, assignment_id);
       return a ? json(decorateAssignment(a)) : json({ error: `Assignment ${assignment_id} not found in course ${course_id}` });
     }
   );
@@ -64,7 +64,10 @@ export function createMcpServer(provider: SchoolProvider, store: StateStore): Mc
         days: z.number().int().min(1).max(90).optional().describe("How many days back to look (default 14)"),
       },
     },
-    async ({ days }) => json(await provider.listAnnouncements(await provider.listCourses(), days ?? 14))
+    async ({ days }) => {
+      const lms = forOneRequest(provider);
+      return json(await lms.listAnnouncements(await lms.listCourses(), days ?? 14));
+    }
   );
 
   server.registerTool(
@@ -77,8 +80,10 @@ export function createMcpServer(provider: SchoolProvider, store: StateStore): Mc
         days: z.number().int().min(1).max(120).optional().describe("How many days ahead to look (default 30)"),
       },
     },
-    async ({ days }) =>
-      json(await provider.listCalendarEvents(await provider.listCourses(), 0, days ?? 30))
+    async ({ days }) => {
+      const lms = forOneRequest(provider);
+      return json(await lms.listCalendarEvents(await lms.listCourses(), 0, days ?? 30));
+    }
   );
 
   server.registerTool(
@@ -92,8 +97,9 @@ export function createMcpServer(provider: SchoolProvider, store: StateStore): Mc
       },
     },
     async ({ days }) => {
-      const courses = await provider.listCourses();
-      const perCourse = await Promise.all(courses.map((c) => provider.listFeedback(c, days ?? 14)));
+      const lms = forOneRequest(provider);
+      const courses = await lms.listCourses();
+      const perCourse = await Promise.all(courses.map((c) => lms.listFeedback(c, days ?? 14)));
       return json(perCourse.flat().sort((x, y) => (y.createdAt ?? "").localeCompare(x.createdAt ?? "")));
     }
   );
