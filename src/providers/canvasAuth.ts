@@ -93,7 +93,7 @@ export class CanvasOAuth {
 
   /**
    * Revoke this session with Canvas. True only when Canvas said so: an access token lasts an hour, and
-   * Canvas refuses an expired one and keeps the session, so this gets a fresh one first.
+   * Canvas refuses an expired one and keeps the session, so one that is about to expire is renewed first.
    */
   async revoke(): Promise<boolean> {
     try {
