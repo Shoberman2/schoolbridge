@@ -3,12 +3,19 @@ import { spawn } from "node:child_process";
 /** Sends one batch of events to a web address. Returns what went wrong, or null. */
 export async function postBatch(url: string, payload: string): Promise<string | null> {
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: payload,
-    });
-    return res.ok ? null : `HTTP ${res.status}`;
+    for (let address = url, hops = 0; ; hops++) {
+      const res = await fetch(address, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: payload,
+        // Only 307 and 308 take the batch along. After any other redirect it would be left behind, and a
+        // sign-in page that answers 200 would count as delivered.
+        redirect: "manual",
+      });
+      const next = res.headers.get("location");
+      if ((res.status !== 307 && res.status !== 308) || !next || hops === 5) return res.ok ? null : `HTTP ${res.status}`;
+      address = new URL(next, address).href;
+    }
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }

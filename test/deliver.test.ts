@@ -1,4 +1,6 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -13,6 +15,29 @@ it("says when the webhook refuses a batch or can't be reached", async () => {
   expect(await postBatch("https://x.example/hook", "{}")).toBe("connection refused");
   vi.stubGlobal("fetch", vi.fn(async () => new Response("ok")));
   expect(await postBatch("https://x.example/hook", "{}")).toBeNull();
+});
+
+it("takes the batch along when the webhook moved, and says when it was sent to a sign-in page", async () => {
+  // A real server on this computer: how redirects are followed is up to fetch, not to a made-up answer.
+  const received: string[] = [];
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    received.push(`${req.method} ${req.url} ${body}`);
+    if (req.url === "/expired") res.writeHead(302, { location: "/login" }).end();
+    else if (req.url === "/moved") res.writeHead(308, { location: "/hook" }).end();
+    else if (req.url === "/circle") res.writeHead(307, { location: "/circle" }).end();
+    else res.end("ok");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  expect(await postBatch(`${base}/expired`, "batch")).toBe("HTTP 302");
+  expect(received).toEqual(["POST /expired batch"]);
+  expect(await postBatch(`${base}/moved`, "batch")).toBeNull();
+  expect(received.at(-1)).toBe("POST /hook batch");
+  expect(await postBatch(`${base}/circle`, "batch")).toBe("HTTP 307");
+  server.close();
 });
 
 it("gives the batch to the command", async () => {
