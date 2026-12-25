@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseIcs } from "../src/ics.js";
-import { IcsProvider } from "../src/providers/ics.js";
+import { FEED_FRESH_MS, IcsProvider } from "../src/providers/ics.js";
 
 // A realistic Canvas calendar feed: folded lines, escaped commas, an
 // assignment (UTC timestamp), an all-day assignment, and a calendar event.
@@ -32,7 +32,10 @@ const FEED = [
   "END:VCALENDAR",
 ].join("\r\n");
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 describe("parseIcs", () => {
   it("parses events, unfolds lines, and unescapes text", () => {
@@ -68,6 +71,28 @@ describe("IcsProvider", () => {
     expect(events).toHaveLength(1);
     expect(events[0].title).toBe("Unit 4 review session");
     expect(events[0].location).toBe("Room 214");
+  });
+
+  it("shares one download within a command, and downloads again later", async () => {
+    vi.useFakeTimers();
+    const download = vi.fn(async () => ({ ok: true, text: async () => FEED }) as any);
+    vi.stubGlobal("fetch", download);
+    const provider = new IcsProvider("https://x.example/feed.ics");
+    await Promise.all([provider.listCourses(), provider.listCourses()]);
+    await provider.listCourses();
+    expect(download).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(FEED_FRESH_MS);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, text: async () => FEED.replaceAll("US History", "Art") }) as any));
+    expect((await provider.listCourses()).map((c) => c.name).sort()).toEqual(["AP Biology", "Art"]);
+  });
+
+  it("tries again right after a failed download", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 503 }) as any));
+    const provider = new IcsProvider("https://x.example/feed.ics");
+    await expect(provider.listCourses()).rejects.toThrow("503");
+    stubFeed();
+    expect(await provider.listCourses()).toHaveLength(2);
   });
 
   it("treats all-day due dates as end of day and serves descriptions via getAssignment", async () => {
