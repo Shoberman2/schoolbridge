@@ -37,4 +37,14 @@ export interface SchoolProvider {
   listFiles(course: Course, sinceDays: number): Promise<CourseFile[]>;
   /** Teacher comments on the student's submissions from the last `sinceDays` days. */
   listFeedback(course: Course, sinceDays: number): Promise<FeedbackComment[]>;
+  /**
+   * Only for a provider that keeps what it downloaded: a copy that has downloaded nothing yet.
+   * One request may then read a download several times, and the next request gets a new one.
+   */
+  fresh?(): SchoolProvider;
+}
+
+/** The provider for one request. `watch` and `mcp` run for days and must never answer from an old download. */
+export function forOneRequest(provider: SchoolProvider): SchoolProvider {
+  return provider.fresh?.() ?? provider;
 }

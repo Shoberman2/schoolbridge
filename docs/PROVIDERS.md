@@ -15,11 +15,17 @@ export interface SchoolProvider {
   listModuleItems(course: Course): Promise<ModuleItemInfo[]>;
   listFiles(course: Course, sinceDays: number): Promise<CourseFile[]>;
   listFeedback(course: Course, sinceDays: number): Promise<FeedbackComment[]>;
+  fresh?(): SchoolProvider;
 }
 ```
 
 If the platform has no equivalent for a surface (or the institution disables
 it), return `[]` — the event engine simply skips that category.
+
+`fresh` is only for a provider that keeps what it downloaded, like
+[`ics.ts`](../src/providers/ics.ts): return a copy that has downloaded nothing
+yet. The watcher and the MCP server run for days and ask for one before each
+request.
 
 Everything else — event detection, priority ranking, the CLI, the MCP server,
 the watcher — is provider-agnostic and works automatically once these four

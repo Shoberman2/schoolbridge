@@ -1,5 +1,5 @@
 import { fmtDateTime, gradeStr } from "./format.js";
-import type { SchoolProvider } from "./providers/provider.js";
+import { forOneRequest, type SchoolProvider } from "./providers/provider.js";
 import type { StateStore } from "./state.js";
 import type { Assignment, SchoolEvent, Snapshot } from "./types.js";
 
@@ -7,7 +7,8 @@ import type { Assignment, SchoolEvent, Snapshot } from "./types.js";
 export async function buildSnapshot(
   provider: SchoolProvider
 ): Promise<{ snapshot: Snapshot; assignments: Assignment[] }> {
-  const courses = await provider.listCourses();
+  const lms = forOneRequest(provider);
+  const courses = await lms.listCourses();
   const snapshot: Snapshot = {
     takenAt: new Date().toISOString(),
     courses: {},
@@ -24,11 +25,11 @@ export async function buildSnapshot(
   const perCourse = await Promise.all(
     courses.map(async (c) => ({
       course: c,
-      assignments: await provider.listAssignments(c),
-      discussions: await provider.listDiscussions(c, 30),
-      moduleItems: await provider.listModuleItems(c),
-      files: await provider.listFiles(c, 30),
-      feedback: await provider.listFeedback(c, 30),
+      assignments: await lms.listAssignments(c),
+      discussions: await lms.listDiscussions(c, 30),
+      moduleItems: await lms.listModuleItems(c),
+      files: await lms.listFiles(c, 30),
+      feedback: await lms.listFeedback(c, 30),
     }))
   );
   for (const { course, assignments, discussions, moduleItems, files, feedback } of perCourse) {
@@ -92,7 +93,7 @@ export async function buildSnapshot(
     }
   }
 
-  for (const an of await provider.listAnnouncements(courses, 30)) {
+  for (const an of await lms.listAnnouncements(courses, 30)) {
     snapshot.announcements[an.id] = {
       courseId: an.courseId,
       courseName: an.courseName,
@@ -101,7 +102,7 @@ export async function buildSnapshot(
       url: an.url,
     };
   }
-  for (const e of await provider.listCalendarEvents(courses, 7, 60)) {
+  for (const e of await lms.listCalendarEvents(courses, 7, 60)) {
     snapshot.calendarEvents![e.id] = {
       courseId: e.courseId,
       courseName: e.courseName,

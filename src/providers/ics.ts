@@ -23,20 +23,33 @@ import type { SchoolProvider } from "./provider.js";
  */
 export class IcsProvider implements SchoolProvider {
   readonly name = "ics";
-  private cache: IcsEvent[] | null = null;
+  private events: Promise<IcsEvent[]> | null = null;
 
   constructor(private readonly feedUrl: string) {}
 
-  private async load(): Promise<IcsEvent[]> {
-    if (this.cache) return this.cache;
+  fresh(): IcsProvider {
+    return new IcsProvider(this.feedUrl);
+  }
+
+  /** One download, however often this request reads the feed and however long it takes. */
+  private load(): Promise<IcsEvent[]> {
+    if (this.events) return this.events;
+    const events = this.fetchFeed();
+    this.events = events;
+    events.catch(() => {
+      if (this.events === events) this.events = null;
+    });
+    return events;
+  }
+
+  private async fetchFeed(): Promise<IcsEvent[]> {
     const res = await fetch(this.feedUrl);
     if (!res.ok) {
       throw new Error(
         `Calendar feed HTTP ${res.status} — double-check the URL from Canvas → Calendar → "Calendar Feed" (ends in .ics)`
       );
     }
-    this.cache = parseIcs(await res.text());
-    return this.cache;
+    return parseIcs(await res.text());
   }
 
   /** Canvas summaries look like "Assignment Title [Course Name]". */

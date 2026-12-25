@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { Command } from "commander";
 import { configFile, createProvider, resolveConfig, saveConfigFile, type CliOverrides } from "./config.js";
+import { postBatch, runBatch } from "./deliver.js";
 import { checkEvents } from "./events.js";
 import { clearCanvasOAuth, loadConfigFile, saveCanvasOAuth } from "./config.js";
 import {
@@ -284,20 +285,11 @@ withCommon(
               events,
             });
             if (opts.webhook) {
-              try {
-                await fetch(opts.webhook, {
-                  method: "POST",
-                  headers: { "content-type": "application/json" },
-                  body: payload,
-                });
-              } catch (err) {
-                console.error(`[schoolbridge] webhook failed: ${err instanceof Error ? err.message : err}`);
-              }
+              const problem = await postBatch(opts.webhook, payload);
+              if (problem) console.error(`[schoolbridge] webhook failed: ${problem}`);
             }
             if (opts.exec) {
-              const child = spawn(opts.exec, { shell: true, stdio: ["pipe", "inherit", "inherit"] });
-              child.stdin.write(payload);
-              child.stdin.end();
+              runBatch(opts.exec, payload, (problem) => console.error(`[schoolbridge] command failed: ${problem}`));
             }
           }
         } catch (err) {

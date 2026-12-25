@@ -131,14 +131,17 @@ export class CanvasProvider implements SchoolProvider {
 
   async listAnnouncements(courses: Course[], sinceDays: number): Promise<Announcement[]> {
     if (courses.length === 0) return [];
-    const start = new Date(Date.now() - sinceDays * 86_400_000).toISOString().slice(0, 10);
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    // Without an end date Canvas stops 28 days after the start, so asking for the last 30 days
+    // left out the newest two. Tomorrow covers every time zone.
+    const range = `start_date=${day(-sinceDays)}&end_date=${day(1)}`;
     const nameById = new Map(courses.map((c) => [c.id, c.name]));
     const out: Announcement[] = [];
     // Chunk context codes to keep URLs a reasonable length.
     for (let i = 0; i < courses.length; i += 10) {
       const chunk = courses.slice(i, i + 10);
       const codes = chunk.map((c) => `context_codes[]=course_${c.id}`).join("&");
-      const raw = await this.fetchAll<any>(`/announcements?${codes}&start_date=${start}&per_page=50`);
+      const raw = await this.fetchAll<any>(`/announcements?${codes}&${range}&per_page=50`);
       for (const a of raw) {
         const courseId = String(a.context_code ?? "").replace("course_", "");
         out.push({
