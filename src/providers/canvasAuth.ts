@@ -27,6 +27,8 @@ interface TokenResponse {
   user?: { id?: number; name?: string };
 }
 
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 export class CanvasOAuth {
   private readonly base: string;
 
@@ -79,14 +81,20 @@ export class CanvasOAuth {
     this.persist(this.tokens);
   }
 
-  /** Revoke the current access token with Canvas. */
-  async revoke(): Promise<void> {
-    await fetch(`${this.base}/login/oauth2/token`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${this.tokens.accessToken}` },
-    }).catch(() => {
-      /* best effort — the user can also revoke from Canvas settings */
-    });
+  /**
+   * Revoke this session with Canvas. True only when Canvas said so: an access token lasts an hour, and
+   * Canvas refuses an expired one and keeps the session, so this gets a fresh one first.
+   */
+  async revoke(): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.base}/login/oauth2/token`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${await this.getAccessToken()}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -113,11 +121,11 @@ export class CanvasOAuth {
         const error = url.searchParams.get("error");
         const gotCode = url.searchParams.get("code");
         const ok = !error && gotCode && url.searchParams.get("state") === state;
-        res.writeHead(ok ? 200 : 400, { "content-type": "text/html" });
+        res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8" });
         res.end(
           ok
             ? "<h2>schoolbridge is connected 🎒</h2><p>You can close this tab and return to the terminal.</p>"
-            : `<h2>Authorization failed</h2><p>${error ?? "state mismatch"} — return to the terminal and try again.</p>`
+            : `<h2>Authorization failed</h2><p>${escapeHtml(error ?? "state mismatch")} — return to the terminal and try again.</p>`
         );
         server.close();
         clearTimeout(timer);
@@ -133,7 +141,8 @@ export class CanvasOAuth {
         clearTimeout(timer);
         reject(err);
       });
-      server.listen(port, () => {
+      // This computer only: nobody else on the network can reach the sign-in or cut it off.
+      server.listen(port, "127.0.0.1", () => {
         const authUrl = `${base}/login/oauth2/auth?${new URLSearchParams({
           client_id: opts.clientId,
           response_type: "code",

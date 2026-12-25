@@ -311,7 +311,11 @@ withCommon(
 
 function openBrowser(url: string): void {
   const opener = process.platform === "darwin" ? "open" : process.platform === "win32" ? "start" : "xdg-open";
-  spawn(opener, [url], { shell: process.platform === "win32", stdio: "ignore", detached: true }).unref();
+  spawn(opener, [url], { shell: process.platform === "win32", stdio: "ignore", detached: true })
+    .on("error", () => {
+      // No such program, for example on a server. The link was printed, so it can be opened by hand.
+    })
+    .unref();
 }
 
 const auth = program
@@ -403,9 +407,16 @@ auth
         return;
       }
       const session = new CanvasOAuth(file.canvas.baseUrl, file.canvas.oauth, () => {});
-      await session.revoke();
+      const revoked = await session.revoke();
       clearCanvasOAuth();
-      console.log("OAuth session revoked with Canvas and removed from the config.");
+      if (revoked) {
+        console.log("OAuth session revoked with Canvas and removed from the config.");
+      } else {
+        console.error(
+          "Removed the OAuth session from this computer, but Canvas did not confirm that it is revoked. Remove schoolbridge yourself: Canvas → Account → Settings → Approved Integrations."
+        );
+        process.exitCode = 1;
+      }
     })
   );
 
