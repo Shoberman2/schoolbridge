@@ -27,7 +27,11 @@ interface TokenResponse {
   user?: { id?: number; name?: string };
 }
 
-const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/**
+ * The reason goes into a web page and the terminal, and any program or web page can send one while
+ * the sign-in waits. OAuth's own reasons are short words like access_denied, so nothing else is repeated.
+ */
+const reasonFrom = (error: string) => (/^[a-z_]{1,40}$/.test(error) ? error : "no known reason");
 
 export class CanvasOAuth {
   private readonly base: string;
@@ -90,6 +94,8 @@ export class CanvasOAuth {
       const res = await fetch(`${this.base}/login/oauth2/token`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${await this.getAccessToken()}` },
+        // A school's sign-in page answers 200 too, and is not Canvas agreeing.
+        redirect: "manual",
       });
       return res.ok;
     } catch {
@@ -118,14 +124,15 @@ export class CanvasOAuth {
           res.writeHead(404).end();
           return;
         }
-        const error = url.searchParams.get("error");
+        const refused = url.searchParams.get("error");
+        const error = refused && reasonFrom(refused);
         const gotCode = url.searchParams.get("code");
         const ok = !error && gotCode && url.searchParams.get("state") === state;
         res.writeHead(ok ? 200 : 400, { "content-type": "text/html; charset=utf-8" });
         res.end(
           ok
             ? "<h2>schoolbridge is connected 🎒</h2><p>You can close this tab and return to the terminal.</p>"
-            : `<h2>Authorization failed</h2><p>${escapeHtml(error ?? "state mismatch")} — return to the terminal and try again.</p>`
+            : `<h2>Authorization failed</h2><p>${error ?? "state mismatch"} — return to the terminal and try again.</p>`
         );
         server.close();
         clearTimeout(timer);

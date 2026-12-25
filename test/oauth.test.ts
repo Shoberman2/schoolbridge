@@ -1,3 +1,4 @@
+import { createServer as createHttpServer } from "node:http";
 import { createServer, Server, type AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanvasOAuth, type OAuthTokens } from "../src/providers/canvasAuth.js";
@@ -81,6 +82,19 @@ describe("CanvasOAuth", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     expect(await expired().revoke()).toBe(false);
   });
+
+  it("does not take a school's sign-in page for Canvas agreeing", async () => {
+    // A real redirect to a page that answers 200, on this computer.
+    const server = createHttpServer((req, res) => {
+      if (req.url === "/login/oauth2/token") res.writeHead(302, { location: "/login" }).end();
+      else res.end("<h1>Sign in</h1>");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const later = new Date(Date.now() + 3_600_000).toISOString();
+    expect(await new CanvasOAuth(`http://127.0.0.1:${port}`, tokens({ expiresAt: later }), () => {}).revoke()).toBe(false);
+    server.close();
+  });
 });
 
 describe("the sign-in page on this computer", () => {
@@ -97,18 +111,26 @@ describe("the sign-in page on this computer", () => {
     const done = CanvasOAuth.authorize({ baseUrl: "https://canvas.example.edu", clientId: "c", clientSecret: "s", port }, () => {
       answer = fetch(`http://127.0.0.1:${port}/oauth/callback?${query}`);
     });
-    await expect(done).rejects.toThrow("denied");
+    const problem = await done.then(() => "", (err: Error) => err.message);
     const response = await answer;
     const host = listening.mock.calls.at(-1)![1];
     listening.mockRestore();
-    return { response, text: await response.text(), host };
+    return { response, text: await response.text(), host, problem };
   }
 
-  it("listens on this computer only, and never repeats a page's code", async () => {
-    const { response, text, host } = await denied(`error=${encodeURIComponent("<script>alert(1)</script>")}`);
+  it("listens on this computer only, and gives Canvas's reason", async () => {
+    const { response, text, host, problem } = await denied("error=access_denied");
     expect(host).toBe("127.0.0.1");
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(text).not.toContain("<script>");
-    expect(text).toContain("&#60;script&#62;");
+    expect(text).toContain("access_denied");
+    expect(problem).toBe("Canvas authorization denied: access_denied");
+  });
+
+  it("never repeats anything else it is sent, on the page or in the terminal", async () => {
+    for (const sent of ["<script>alert(1)</script>", "x\nAuthorized as you", "\u001b[2J", "run this command"]) {
+      const { text, problem } = await denied(`error=${encodeURIComponent(sent)}`);
+      expect(text).not.toContain(sent);
+      expect(problem).toBe("Canvas authorization denied: no known reason");
+    }
   });
 });
