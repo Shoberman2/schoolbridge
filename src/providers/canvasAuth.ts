@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 
 /**
  * Canvas OAuth2 (authorization-code) support, so third-party apps can request
@@ -117,8 +117,10 @@ export class CanvasOAuth {
     const redirectUri = `http://localhost:${port}/oauth/callback`;
     const state = randomBytes(16).toString("hex");
 
+    const servers: Server[] = [];
+    let timer: NodeJS.Timeout | undefined;
     const code = await new Promise<string>((resolve, reject) => {
-      const server = createServer((req, res) => {
+      const answer: RequestListener = (req, res) => {
         const url = new URL(req.url ?? "/", `http://localhost:${port}`);
         if (url.pathname !== "/oauth/callback") {
           res.writeHead(404).end();
@@ -134,30 +136,43 @@ export class CanvasOAuth {
             ? "<h2>schoolbridge is connected 🎒</h2><p>You can close this tab and return to the terminal.</p>"
             : `<h2>Authorization failed</h2><p>${error ?? "state mismatch"} — return to the terminal and try again.</p>`
         );
-        server.close();
-        clearTimeout(timer);
         if (ok) resolve(gotCode);
         else reject(new Error(`Canvas authorization ${error ? `denied: ${error}` : "failed (state mismatch)"}`));
-      });
-      const timer = setTimeout(() => {
-        server.close();
-        reject(new Error("Timed out waiting for Canvas authorization (5 minutes)"));
-      }, opts.timeoutMs ?? 300_000);
+      };
+      timer = setTimeout(
+        () => reject(new Error("Timed out waiting for Canvas authorization (5 minutes)")),
+        opts.timeoutMs ?? 300_000
+      );
       timer.unref();
-      server.on("error", (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-      // This computer only: nobody else on the network can reach the sign-in or cut it off.
-      server.listen(port, "127.0.0.1", () => {
-        const authUrl = `${base}/login/oauth2/auth?${new URLSearchParams({
-          client_id: opts.clientId,
-          response_type: "code",
-          redirect_uri: redirectUri,
-          state,
-        })}`;
-        onAuthUrl(authUrl);
-      });
+      const listen = async () => {
+        // This computer only: nobody else on the network can reach the sign-in or cut it off. On both of
+        // its addresses, because "localhost" can mean either: a program that has the one left out would
+        // be sent Canvas's answer.
+        for (const host of ["127.0.0.1", "::1"]) {
+          const server = createServer(answer);
+          servers.push(server);
+          await new Promise<void>((listening) => {
+            server.on("error", (err: NodeJS.ErrnoException) => {
+              // A computer without IPv6 only has the first.
+              if (host === "::1" && (err.code === "EADDRNOTAVAIL" || err.code === "EAFNOSUPPORT")) listening();
+              else reject(err);
+            });
+            server.listen(port, host, listening);
+          });
+        }
+        onAuthUrl(
+          `${base}/login/oauth2/auth?${new URLSearchParams({
+            client_id: opts.clientId,
+            response_type: "code",
+            redirect_uri: redirectUri,
+            state,
+          })}`
+        );
+      };
+      listen().catch(reject);
+    }).finally(() => {
+      clearTimeout(timer);
+      for (const server of servers) server.close();
     });
 
     const res = await fetch(`${base}/login/oauth2/token`, {

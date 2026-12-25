@@ -1,5 +1,6 @@
 import { createServer as createHttpServer } from "node:http";
 import { createServer, Server, type AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanvasOAuth, type OAuthTokens } from "../src/providers/canvasAuth.js";
 
@@ -113,14 +114,14 @@ describe("the sign-in page on this computer", () => {
     });
     const problem = await done.then(() => "", (err: Error) => err.message);
     const response = await answer;
-    const host = listening.mock.calls.at(-1)![1];
+    const hosts = listening.mock.calls.map((call) => call[1] as unknown);
     listening.mockRestore();
-    return { response, text: await response.text(), host, problem };
+    return { response, text: await response.text(), hosts, problem };
   }
 
   it("listens on this computer only, and gives Canvas's reason", async () => {
-    const { response, text, host, problem } = await denied("error=access_denied");
-    expect(host).toBe("127.0.0.1");
+    const { response, text, hosts, problem } = await denied("error=access_denied");
+    expect(hosts).toEqual(["127.0.0.1", "::1"]);
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
     expect(text).toContain("access_denied");
     expect(problem).toBe("Canvas authorization denied: access_denied");
@@ -132,5 +133,41 @@ describe("the sign-in page on this computer", () => {
       expect(text).not.toContain(sent);
       expect(problem).toBe("Canvas authorization denied: no known reason");
     }
+  });
+
+  const ipv6 = Object.values(networkInterfaces()).flat().some((address) => address?.address === "::1");
+  // "localhost" is one or the other, whichever the browser tries first.
+  it.skipIf(!ipv6).each(["127.0.0.1", "[::1]"])("never lets another program on the port have Canvas's answer (%s)", async (address) => {
+    const taken: string[] = [];
+    const other = createHttpServer((req, res) => {
+      taken.push(req.url!);
+      res.end("not schoolbridge");
+    });
+    await new Promise<void>((resolve) => other.listen(0, resolve));
+    const { port } = other.address() as AddressInfo;
+    const sent: Promise<unknown>[] = [];
+    const done = CanvasOAuth.authorize({ baseUrl: "https://canvas.example.edu", clientId: "c", clientSecret: "s", port, timeoutMs: 2_000 }, () => {
+      sent.push(fetch(`http://${address}:${port}/oauth/callback?error=access_denied`));
+    });
+    const problem = await done.then(() => "", (err: Error) => err.message);
+    await Promise.all(sent);
+    other.close();
+    expect(taken).toEqual([]);
+    // Linux doesn't give out the port at all. macOS gives it to whoever asks for the exact address.
+    expect(problem).toMatch(/EADDRINUSE|denied: access_denied/);
+  });
+
+  it.skipIf(!ipv6)("does not start when another program has one of the two addresses", async () => {
+    const other = createServer();
+    await new Promise<void>((resolve) => other.listen(0, "::1", resolve));
+    const { port } = other.address() as AddressInfo;
+    const asked = vi.fn();
+    await expect(CanvasOAuth.authorize({ baseUrl: "https://canvas.example.edu", clientId: "c", clientSecret: "s", port }, asked)).rejects.toThrow(/EADDRINUSE/);
+    expect(asked).not.toHaveBeenCalled();
+    // And it lets go of the address it had.
+    await new Promise<void>((resolve, reject) => {
+      const probe = createServer().on("error", reject).listen(port, "127.0.0.1", () => probe.close(() => resolve()));
+    });
+    other.close();
   });
 });
