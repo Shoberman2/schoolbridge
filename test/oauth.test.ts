@@ -69,26 +69,35 @@ describe("CanvasOAuth", () => {
 
   it("revokes with a fresh token, and only says so when Canvas agrees", async () => {
     const used: string[] = [];
-    let status = 200;
+    let answer = () => Response.json({});
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init: any) => {
       if (init.method === "POST") return Response.json({ access_token: "new-access", expires_in: 3600 });
       used.push(init.headers.Authorization);
-      return new Response(null, { status });
+      return answer();
     }));
     const expired = () => new CanvasOAuth("https://canvas.example.edu", tokens({ expiresAt: new Date(Date.now() - 1000).toISOString() }), () => {});
     expect(await expired().revoke()).toBe(true);
-    status = 401;
-    expect(await expired().revoke()).toBe(false);
-    expect(used).toEqual(["Bearer new-access", "Bearer new-access"]);
+    answer = () => Response.json({ forward_url: "https://login.example.edu/logout" });
+    expect(await expired().revoke()).toBe(true);
+    for (const other of [
+      () => Response.json({}, { status: 401 }),
+      () => new Response("<h1>Sign in</h1>", { headers: { "content-type": "text/html" } }),
+      () => new Response(null, { status: 204 }),
+      ...[{ error: "login_required" }, { message: "Sign in" }, [], null, "ok"].map((body) => () => Response.json(body)),
+    ]) {
+      answer = other;
+      expect(await expired().revoke()).toBe(false);
+    }
+    expect(new Set(used)).toEqual(new Set(["Bearer new-access"]));
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     expect(await expired().revoke()).toBe(false);
   });
 
-  it("does not take a school's sign-in page for Canvas agreeing", async () => {
-    // A real redirect to a page that answers 200, on this computer.
+  it("does not take a page that Canvas's answer leads to for Canvas agreeing", async () => {
+    // A real redirect, on this computer, to a page that answers what Canvas would.
     const server = createHttpServer((req, res) => {
       if (req.url === "/login/oauth2/token") res.writeHead(302, { location: "/login" }).end();
-      else res.end("<h1>Sign in</h1>");
+      else res.writeHead(200, { "content-type": "application/json" }).end("{}");
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address() as AddressInfo;
@@ -123,15 +132,15 @@ describe("the sign-in page on this computer", () => {
     const { response, text, hosts, problem } = await denied("error=access_denied");
     expect(hosts).toEqual(["127.0.0.1", "::1"]);
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(text).toContain("access_denied");
-    expect(problem).toBe("Canvas authorization denied: access_denied");
+    expect(text).toContain("access was declined (access_denied)");
+    expect(problem).toBe("Canvas authorization denied: access was declined (access_denied)");
   });
 
   it("never repeats anything else it is sent, on the page or in the terminal", async () => {
-    for (const sent of ["<script>alert(1)</script>", "x\nAuthorized as you", "\u001b[2J", "run this command"]) {
+    for (const sent of ["<script>alert(1)</script>", "x\nAuthorized as you", "\u001b[2J", "please_try_again", "constructor"]) {
       const { text, problem } = await denied(`error=${encodeURIComponent(sent)}`);
       expect(text).not.toContain(sent);
-      expect(problem).toBe("Canvas authorization denied: no known reason");
+      expect(problem).toBe("Canvas authorization denied: Canvas gave no reason that schoolbridge knows");
     }
   });
 
@@ -154,7 +163,7 @@ describe("the sign-in page on this computer", () => {
     other.close();
     expect(taken).toEqual([]);
     // Linux doesn't give out the port at all. macOS gives it to whoever asks for the exact address.
-    expect(problem).toMatch(/EADDRINUSE|denied: access_denied/);
+    expect(problem).toMatch(/EADDRINUSE|\(access_denied\)/);
   });
 
   it.skipIf(!ipv6)("does not start when another program has one of the two addresses", async () => {

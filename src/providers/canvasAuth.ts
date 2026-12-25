@@ -28,10 +28,16 @@ interface TokenResponse {
 }
 
 /**
- * The reason goes into a web page and the terminal, and any program or web page can send one while
- * the sign-in waits. OAuth's own reasons are short words like access_denied, so nothing else is repeated.
+ * Why Canvas refused a sign-in, in our own words. The answer arrives on this computer, where any program or
+ * web page can send one while the sign-in waits, so nothing it says is repeated on the page or in the terminal.
  */
-const reasonFrom = (error: string) => (/^[a-z_]{1,40}$/.test(error) ? error : "no known reason");
+const REFUSALS = new Map([
+  ["access_denied", "access was declined (access_denied)"],
+  ["invalid_scope", "the school's Developer Key requires scopes, which schoolbridge doesn't ask for (invalid_scope)"],
+  ["unauthorized_client", "the Developer Key isn't allowed for this school (unauthorized_client)"],
+  ["client_not_allowed_for_user", "this Canvas account isn't allowed to use the Developer Key (client_not_allowed_for_user)"],
+]);
+const reasonFrom = (error: string) => REFUSALS.get(error) ?? "Canvas gave no reason that schoolbridge knows";
 
 export class CanvasOAuth {
   private readonly base: string;
@@ -94,10 +100,12 @@ export class CanvasOAuth {
       const res = await fetch(`${this.base}/login/oauth2/token`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${await this.getAccessToken()}` },
-        // A school's sign-in page answers 200 too, and is not Canvas agreeing.
         redirect: "manual",
       });
-      return res.ok;
+      // Canvas agrees with an empty JSON object, with at most an address to go on to. A school's sign-in page
+      // answers 200 too, at once or after a redirect, and is not Canvas agreeing.
+      const body: unknown = res.ok ? await res.json() : null;
+      return body?.constructor === Object && Object.keys(body).every((key) => key === "forward_url");
     } catch {
       return false;
     }
