@@ -32,3 +32,14 @@ it("survives a command that ends without reading the batch", async () => {
   process.off("uncaughtException", uncaught);
   expect(uncaught).not.toHaveBeenCalled();
 });
+
+it("says when the command fails or is stopped, and stays quiet when it works", async () => {
+  const problems: string[] = [];
+  runBatch("exit 3", "{}", (problem) => problems.push(problem));
+  await vi.waitFor(() => expect(problems).toEqual(["exit code 3"]), 5000);
+  runBatch("kill -TERM $$", "{}", (problem) => problems.push(problem));
+  await vi.waitFor(() => expect(problems).toEqual(["exit code 3", "stopped by SIGTERM"]), 5000);
+  runBatch("exit 0", "{}", (problem) => problems.push(problem));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(problems).toHaveLength(2);
+});

@@ -11,9 +11,6 @@ import type {
 } from "../types.js";
 import type { SchoolProvider } from "./provider.js";
 
-/** How long one download of the feed is reused. */
-export const FEED_FRESH_MS = 30_000;
-
 /**
  * Zero-credential provider backed by a Canvas calendar feed (ICS URL).
  * Every Canvas user has one — Calendar → "Calendar Feed" — even at
@@ -26,17 +23,21 @@ export const FEED_FRESH_MS = 30_000;
  */
 export class IcsProvider implements SchoolProvider {
   readonly name = "ics";
-  private cache: { at: number; events: Promise<IcsEvent[]> } | null = null;
+  private events: Promise<IcsEvent[]> | null = null;
 
   constructor(private readonly feedUrl: string) {}
 
-  /** One command reads the feed several times, so share it briefly. `watch` and `mcp` run for days and need it fresh. */
+  fresh(): IcsProvider {
+    return new IcsProvider(this.feedUrl);
+  }
+
+  /** One download, however often this request reads the feed and however long it takes. */
   private load(): Promise<IcsEvent[]> {
-    if (this.cache && Date.now() - this.cache.at < FEED_FRESH_MS) return this.cache.events;
+    if (this.events) return this.events;
     const events = this.fetchFeed();
-    this.cache = { at: Date.now(), events };
+    this.events = events;
     events.catch(() => {
-      if (this.cache?.events === events) this.cache = null;
+      if (this.events === events) this.events = null;
     });
     return events;
   }

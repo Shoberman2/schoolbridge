@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseIcs } from "../src/ics.js";
-import { FEED_FRESH_MS, IcsProvider } from "../src/providers/ics.js";
+import { IcsProvider } from "../src/providers/ics.js";
 
 // A realistic Canvas calendar feed: folded lines, escaped commas, an
 // assignment (UTC timestamp), an all-day assignment, and a calendar event.
@@ -73,18 +73,15 @@ describe("IcsProvider", () => {
     expect(events[0].location).toBe("Room 214");
   });
 
-  it("shares one download within a command, and downloads again later", async () => {
+  it("shares one download within a request, even when the request is slow", async () => {
     vi.useFakeTimers();
     const download = vi.fn(async () => ({ ok: true, text: async () => FEED }) as any);
     vi.stubGlobal("fetch", download);
     const provider = new IcsProvider("https://x.example/feed.ics");
-    await Promise.all([provider.listCourses(), provider.listCourses()]);
-    await provider.listCourses();
+    const courses = await provider.listCourses();
+    vi.advanceTimersByTime(10 * 60_000);
+    await Promise.all([provider.listAssignments(courses[0]), provider.listCalendarEvents(courses, 7, 60)]);
     expect(download).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(FEED_FRESH_MS);
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, text: async () => FEED.replaceAll("US History", "Art") }) as any));
-    expect((await provider.listCourses()).map((c) => c.name).sort()).toEqual(["AP Biology", "Art"]);
   });
 
   it("tries again right after a failed download", async () => {

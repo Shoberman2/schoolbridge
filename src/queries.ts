@@ -1,5 +1,5 @@
 import { priorityLabel, priorityScore } from "./priority.js";
-import type { SchoolProvider } from "./providers/provider.js";
+import { forOneRequest, type SchoolProvider } from "./providers/provider.js";
 import type { Assignment, Course, RankedAssignment } from "./types.js";
 
 export function decorateAssignment(a: Assignment, now: Date = new Date()): RankedAssignment {
@@ -25,8 +25,9 @@ export async function listUpcoming(provider: SchoolProvider, days = 7): Promise<
   const now = new Date();
   const horizon = now.getTime() + days * 86_400_000;
   const overdueWindow = now.getTime() - 14 * 86_400_000;
-  const courses = await provider.listCourses();
-  const perCourse = await Promise.all(courses.map((c) => provider.listAssignments(c)));
+  const lms = forOneRequest(provider);
+  const courses = await lms.listCourses();
+  const perCourse = await Promise.all(courses.map((c) => lms.listAssignments(c)));
 
   const out: RankedAssignment[] = [];
   for (const assignments of perCourse) {
@@ -63,8 +64,9 @@ export interface GradeReport {
 
 /** Current course grades plus everything graded in the last `recentDays` days. */
 export async function getGrades(provider: SchoolProvider, recentDays = 14): Promise<GradeReport> {
-  const courses = await provider.listCourses();
-  const perCourse = await Promise.all(courses.map((c) => provider.listAssignments(c)));
+  const lms = forOneRequest(provider);
+  const courses = await lms.listCourses();
+  const perCourse = await Promise.all(courses.map((c) => lms.listAssignments(c)));
   const cutoff = Date.now() - recentDays * 86_400_000;
 
   const recentlyGraded: GradedItem[] = [];
